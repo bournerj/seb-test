@@ -10,7 +10,7 @@
 <link rel="canonical" href="https://bournerj.github.io/seb-test/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Cat Atlas: where cat breeds come from">
-<meta property="og:description" content="Tap a cat on the world map to meet the breed. 38 breeds from 22 countries.">
+<meta property="og:description" content="Tap a cat on the world map to meet the breed. 63 breeds from 22 countries.">
 <meta property="og:url" content="https://bournerj.github.io/seb-test/">
 <meta property="og:image" content="https://bournerj.github.io/seb-test/og.png">
 <meta property="og:image:width" content="1200">
@@ -35,9 +35,13 @@
   <h1>Cat Atlas</h1>
   <p id="sub">Where the world's cat breeds come from.</p>
 </header>
+<nav class="regions" id="regions" aria-label="Zoom the map to a region"></nav>
 
 <!-- Buttons come first in the reading order so screen-reader users reach the full breed list before the map. -->
-<button id="all" type="button">All breeds</button>
+<div class="bar">
+  <button id="all" type="button">All breeds</button>
+  <button id="random" type="button">Random cat</button>
+</div>
 <button class="fab" id="about" type="button" aria-label="About Cat Atlas">i</button>
 
 <svg id="map" role="group" tabindex="0"
@@ -61,6 +65,7 @@
 
 <script src="version.js"></script>
 <script src="breeds.js"></script>
+<script src="traits.js"></script>
 <script src="world.js"></script>
 <script src="app.js"></script>
 </body>
