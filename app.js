@@ -1,4 +1,9 @@
-{
+(() => {
+  const failBox = document.getElementById('fail');
+  const fail = () => { failBox.hidden = false; };
+  addEventListener('error', fail, true); // script load errors and runtime errors
+  document.getElementById('retry').addEventListener('click', () => location.reload());
+  if (typeof BREEDS === 'undefined' || typeof WORLD === 'undefined') { fail(); return; }
   const NS = 'http://www.w3.org/2000/svg';
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -10,25 +15,31 @@
   const hotNames = new Map(countries.filter(c => c.map).map(c => [c.map, c.id]));
 
   $('sub').textContent = `${BREEDS.length} breeds from ${countries.length} countries. Tap a cat.`;
+  const slug = b => b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const bySlug = {};
+  BREEDS.forEach(b => { bySlug[slug(b)] = b; });
+  const say = t => { $('live').textContent = ''; setTimeout(() => { $('live').textContent = t; }, 50); };
 
   // ---------- Map ----------
   const svg = $('map');
   const world = document.createElementNS(NS, 'g');
   const pins = document.createElementNS(NS, 'g');
+  world.setAttribute('aria-hidden', 'true');
   svg.append(world, pins);
 
   world.innerHTML = WORLD.countries.map(([name, d]) => {
     const id = hotNames.get(name);
-    return `<path class="c${id ? ' on' : ''}"${id ? ` data-id="${id}"` : ''} d="${d}"><title>${esc(name)}</title></path>`;
+    return `<path class="c${id ? ' on' : ''}"${id ? ` data-id="${id}"` : ''} d="${d}"/>`;
   }).join('');
 
   // A simple cat-head silhouette, 24px wide, centred on 0,0.
   const CAT = 'M-9 -9 L-5 -2.5 Q0 -4.5 5 -2.5 L9 -9 L10 1 Q10 9 0 9.5 Q-10 9 -10 1 Z';
-  // Draw southern pins last so they sit on top of northern neighbours.
-  pins.innerHTML = countries.sort((a, b) => WORLD.pins[a.id][1] - WORLD.pins[b.id][1]).map(c => {
+  // West to east, which is also a sensible keyboard tab order.
+  pins.innerHTML = countries.sort((a, b) => WORLD.pins[a.id][0] - WORLD.pins[b.id][0]).map(c => {
     const n = c.breeds.length;
     return `<g class="pin" data-id="${c.id}" role="button" tabindex="0" aria-label="${esc(c.name)}: ${n} breed${n > 1 ? 's' : ''}">
-      <circle r="22" fill="transparent"/>
+      <circle r="25" fill="transparent"/>
+      <circle class="ring" r="21"/>
       <circle class="bg" r="15"/>
       <path class="cat" d="${CAT}" transform="translate(0 1.5) scale(.95)"/>
       ${n > 1 ? `<circle class="nb" cx="13" cy="-12" r="9"/><text class="n" x="13" y="-8">${n}</text>` : ''}
@@ -49,7 +60,7 @@
   function render() {
     clamp();
     world.setAttribute('transform', `translate(${tx} ${ty}) scale(${k})`);
-    const s = Math.min(1, 0.7 + k * 0.12); // pins grow slightly as you zoom in
+    const s = Math.min(1, 0.85 + k * 0.08); // pins grow slightly as you zoom in
     for (const el of pinEls) {
       const [x, y] = WORLD.pins[el.dataset.id];
       el.setAttribute('transform', `translate(${x * k + tx} ${y * k + ty}) scale(${s})`);
@@ -82,7 +93,7 @@
     }
     render();
   }
-  new ResizeObserver(() => fit(!W)).observe(svg);
+  new ResizeObserver(() => { const first = !W; fit(first); if (first) route(hashNow(), true); }).observe(svg);
 
   // Pan, pinch and tap with pointer events.
   const pts = new Map();
@@ -125,13 +136,19 @@
   svg.addEventListener('wheel', e => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
   svg.addEventListener('dblclick', e => zoomAt(2, e.clientX, e.clientY));
   svg.addEventListener('keydown', e => {
-    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.pin')) { e.preventDefault(); tap(e.target); }
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.pin')) { e.preventDefault(); tap(e.target); return; }
+    const step = 60, keys = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+    if (keys[e.key]) { e.preventDefault(); tx += keys[e.key][0]; ty += keys[e.key][1]; render(); }
+    else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoomAt(1.5, W / 2, H / 2); }
+    else if (e.key === '-' || e.key === '_') { e.preventDefault(); zoomAt(1 / 1.5, W / 2, H / 2); }
+    else if (e.key === '0') { e.preventDefault(); fit(true); }
   });
-  document.addEventListener('gesturestart', e => e.preventDefault()); // stop Safari zooming the whole page
+  // Stop Safari treating a pinch on the map as a page zoom. Everywhere else, page zoom stays available.
+  svg.addEventListener('gesturestart', e => e.preventDefault());
 
   function tap(target) {
     const el = target && target.closest && target.closest('[data-id]');
-    if (el) openCountry(el.dataset.id);
+    if (el) go(slug(byCountry[el.dataset.id].breeds[0]));
   }
 
   $('zin').addEventListener('click', () => zoomAt(1.8, W / 2, H / 2));
@@ -173,51 +190,50 @@
     </svg>`;
   }
 
-  // ---------- Sheet ----------
+  // ---------- Sheet and links ----------
   const sheet = $('sheet'), body = $('sheet-body'), title = $('sheet-title');
-  let selPin = null;
+  let selPin = null, pushed = false, last = null, pendingReload = false;
+  const hashNow = () => { try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; } };
 
   function breedCard(b) {
     const c = byCountry[b.c];
     const where = b.where === c.name ? c.name : `${b.where}, ${c.name}`;
     return `<div class="hero">${portrait(b)}<div><h3>${esc(b.name)}</h3><p>${esc(where)}</p></div></div>
-      <div class="stats">
-        <div><b>Weight</b>${esc(b.weight)}</div>
-        <div><b>Lifespan</b>${esc(b.life)}</div>
-        <div class="wide"><b>Coat</b>${esc(b.coat)}</div>
-      </div>
-      <ul class="tags">${b.temper.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
-      <p class="about">${esc(b.about)}</p>`;
+      <dl class="stats">
+        <div><dt>Weight</dt><dd>${esc(b.weight)}</dd></div>
+        <div><dt>Lifespan</dt><dd>${esc(b.life)}</dd></div>
+        <div class="wide"><dt>Coat</dt><dd>${esc(b.coat)}</dd></div>
+      </dl>
+      <ul class="tags" aria-label="Temperament">${b.temper.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
+      <p class="about">${esc(b.about)}</p>
+      <button class="btn" type="button" data-share="${slug(b)}">Share this breed</button>`;
   }
 
-  function showCountry(id, breedIndex) {
-    const c = byCountry[id];
-    const cur = breedIndex == null ? c.breeds[0] : BREEDS[breedIndex];
-    title.textContent = `${c.name} · ${c.breeds.length} breed${c.breeds.length > 1 ? 's' : ''}`;
-    body.innerHTML = (c.breeds.length > 1
-      ? `<div class="chips" role="group" aria-label="Breeds from ${esc(c.name)}">${c.breeds.map(b =>
-          `<button type="button" data-b="${b.i}" aria-pressed="${b === cur}">${esc(b.name)}</button>`).join('')}</div>`
-      : '') + breedCard(cur);
-    body.scrollTop = 0;
-    const chip = body.querySelector('[aria-pressed=true]');
-    if (chip) chip.scrollIntoView({ inline: 'center', block: 'nearest' });
+  function selectPin(id) {
     if (selPin) selPin.classList.remove('sel');
-    selPin = pins.querySelector(`[data-id="${id}"]`);
+    selPin = id ? pins.querySelector(`[data-id="${id}"]`) : null;
     if (selPin) selPin.classList.add('sel');
   }
 
-  function openCountry(id, breedIndex) {
-    showCountry(id, breedIndex);
-    if (!sheet.open) sheet.showModal();
+  function showCountry(b) {
+    const c = byCountry[b.c];
+    title.textContent = `${c.name} · ${c.breeds.length} breed${c.breeds.length > 1 ? 's' : ''}`;
+    body.innerHTML = (c.breeds.length > 1
+      ? `<div class="chips" role="group" aria-label="Breeds from ${esc(c.name)}">${c.breeds.map(x =>
+          `<button type="button" data-b="${x.i}" aria-pressed="${x === b}">${esc(x.name)}</button>`).join('')}</div>`
+      : '') + breedCard(b);
+    body.scrollTop = 0;
+    const chip = body.querySelector('[aria-pressed=true]');
+    if (chip) chip.scrollIntoView({ inline: 'center', block: 'nearest' });
+    selectPin(c.id);
   }
 
-  function showList(q = '') {
+  function showList() {
     title.textContent = `All ${BREEDS.length} breeds`;
-    if (!body.querySelector('.search')) {
-      body.innerHTML = `<input class="search" type="search" placeholder="Search breed or country" aria-label="Search breeds" autocomplete="off"><ul class="list"></ul>`;
-      body.querySelector('.search').addEventListener('input', e => fillList(e.target.value));
-    }
-    fillList(q);
+    body.innerHTML = `<input class="search" type="search" placeholder="Search breed or country" aria-label="Search breeds" autocomplete="off"><ul class="list"></ul>`;
+    body.querySelector('.search').addEventListener('input', e => fillList(e.target.value));
+    fillList('');
+    selectPin(null);
   }
   function fillList(q) {
     const t = q.trim().toLowerCase();
@@ -228,32 +244,105 @@
       : '<li class="empty">No breeds match.</li>';
   }
 
+  function showAbout() {
+    title.textContent = 'About Cat Atlas';
+    body.innerHTML = `<div class="prose">
+      <p>A world map of where cat breeds come from. Tap a cat, or a highlighted country, to meet the breed. After your first visit it also works with no connection.</p>
+      <h3>Getting around</h3>
+      <ul>
+        <li>Drag to move the map and pinch or use the + and − buttons to zoom.</li>
+        <li>With a keyboard: Tab to a cat and press Enter. Arrow keys move the map, + and − zoom, 0 resets.</li>
+        <li><strong>All breeds</strong> lists every breed with search, if you would rather not use the map.</li>
+      </ul>
+      <h3>How much to trust it</h3>
+      <p>The breed summaries are general overviews written for this app. They have not yet been checked against the breed registries (CFA, TICA, FIFe, GCCF). Weights and lifespans are typical ranges, and every cat is different. Where a breed's origin is disputed, treat the map as one reasonable answer.</p>
+      <p>This is not veterinary or buying advice. Before getting a cat, talk to a vet and consider a rescue or a registered breeder.</p>
+      <h3>Privacy</h3>
+      <p>Cat Atlas has no accounts, ads, cookies or tracking, and loads nothing from other websites. It stores only its own files on your device so it can work offline.</p>
+      <h3>Credits</h3>
+      <p>Map shapes: Natural Earth (public domain), via the world-atlas package. Borders are simplified and are not a statement about any boundary. Cat portraits are simple drawings, not photographs.</p>
+      <p><small>Version ${esc(APP_VERSION)}</small></p>
+    </div>`;
+    selectPin(null);
+  }
+
+  // The address bar always matches what is open: #maine-coon, #all or #about.
+  function route(h, fromUrl) {
+    if (h === last && !!h === sheet.open) return;
+    last = h;
+    if (!h) { if (sheet.open) sheet.close(); return; }
+    const b = bySlug[h];
+    if (h === 'about') showAbout();
+    else if (h === 'all') showList();
+    else if (b) { showCountry(b); if (fromUrl) centreOn(b.c, 2.5); }
+    else { // unknown link: show the plain map
+      last = null;
+      if (sheet.open) sheet.close(); else history.replaceState(null, '', location.pathname + location.search);
+      return;
+    }
+    if (!sheet.open) sheet.showModal();
+  }
+  function go(h) {
+    // Opening pushes one history entry, so the Back button closes the sheet. Moving around inside it replaces.
+    if (hashNow() !== h) {
+      if (sheet.open) history.replaceState(null, '', '#' + h);
+      else { history.pushState(null, '', '#' + h); pushed = true; }
+    }
+    route(h, false);
+  }
+  addEventListener('popstate', () => route(hashNow(), true));
+  addEventListener('hashchange', () => route(hashNow(), true));
+
+  async function share(sl, btn) {
+    const b = bySlug[sl];
+    const url = `${location.origin}${location.pathname}#${sl}`;
+    try {
+      if (navigator.share) { await navigator.share({ title: `${b.name} · Cat Atlas`, text: `${b.name}, a cat breed from ${byCountry[b.c].name}`, url }); return; }
+    } catch (err) { if (err && err.name === 'AbortError') return; }
+    try {
+      await navigator.clipboard.writeText(url);
+      const old = btn.textContent; btn.textContent = 'Link copied'; say('Link copied');
+      setTimeout(() => { btn.textContent = old; }, 2000);
+    } catch { say('Could not copy. Copy the link from the address bar.'); }
+  }
+
   body.addEventListener('click', e => {
+    const sh = e.target.closest('[data-share]');
+    if (sh) { share(sh.dataset.share, sh); return; }
     const btn = e.target.closest('[data-b]');
     if (!btn) return;
     const b = BREEDS[+btn.dataset.b];
     const fromList = !!btn.closest('.list');
-    showCountry(b.c, b.i);
+    go(slug(b));
     if (fromList) centreOn(b.c, 2.5);
+    else say(`${b.name}, ${byCountry[b.c].name}`);
   });
 
-  $('all').addEventListener('click', () => {
-    body.innerHTML = '';
-    showList();
-    sheet.showModal();
-  });
+  $('all').addEventListener('click', () => go('all'));
+  $('about').addEventListener('click', () => go('about'));
   $('close').addEventListener('click', () => sheet.close());
   sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); }); // tap the dimmed backdrop
-  sheet.addEventListener('close', () => { if (selPin) selPin.classList.remove('sel'); selPin = null; });
+  sheet.addEventListener('close', () => {
+    selectPin(null);
+    last = null;
+    if (hashNow()) {
+      if (pushed) history.back();
+      else history.replaceState(null, '', location.pathname + location.search);
+    }
+    pushed = false;
+    if (pendingReload) location.reload();
+  });
 
   // ---------- Offline support ----------
   if ('serviceWorker' in navigator) {
     const hadController = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.register('sw.js');
-    // When an updated version takes over, reload once so you see it straight away.
+    navigator.serviceWorker.register('sw.js').catch(() => {}); // the app works fine online without it
+    // When an updated version takes over, reload so you see it, but never while you are reading a card.
     let reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (hadController && !reloaded) { reloaded = true; location.reload(); }
+      if (!hadController || reloaded) return;
+      if (sheet.open) pendingReload = true;
+      else { reloaded = true; location.reload(); }
     });
   }
-}
+})();
