@@ -5,6 +5,7 @@ const read = f => fs.readFileSync(path.join(root, f), 'utf8');
 const { COUNTRIES, BREEDS } = new Function(read('breeds.js') + ';return {COUNTRIES,BREEDS}')();
 const WORLD = new Function(read('world.js') + ';return WORLD')();
 const { TRAITS, NOTES, SPREAD, REGIONS } = new Function(read('traits.js') + ';return {TRAITS,NOTES,SPREAD,REGIONS}')();
+const HISTORY = new Function(read('history.js') + ';return HISTORY')();
 const errors = [];
 const bad = m => errors.push(m);
 
@@ -35,6 +36,15 @@ for (const [n, trip] of Object.entries(SPREAD)) for (const [to] of trip) if (!id
 for (const [r, [, list]] of Object.entries(REGIONS)) for (const id of list || []) if (!ids.has(id)) bad(`region ${r}: unknown country ${id}`);
 const inRegion = new Set(Object.values(REGIONS).flatMap(([, l]) => l || []));
 for (const c of COUNTRIES) if (!inRegion.has(c.id)) bad(`${c.name} is in no region`);
+for (const b of BREEDS) {
+  const h = HISTORY[b.name];
+  if (!h) { bad(`${b.name}: no entry in history.js`); continue; }
+  if (!['a', 'b', 'c', 'd', 'e'].includes(h.era)) bad(`${b.name}: bad era`);
+  if (!h.story || h.story.length < 80) bad(`${b.name}: story missing or too short`);
+  if (!h.then || h.then.length < 40) bad(`${b.name}: 'what it looked like' missing or too short`);
+  if (!Array.isArray(h.tl) || h.tl.length < 2 || h.tl.some(x => x.length !== 2 || !x[0] || !x[1])) bad(`${b.name}: timeline needs 2+ [year, text] entries`);
+}
+for (const n of Object.keys(HISTORY)) if (!BREEDS.some(b => b.name === n)) bad(`history.js has unknown breed ${n}`);
 const used = new Set(BREEDS.map(b => b.c));
 for (const c of COUNTRIES) {
   if (!used.has(c.id)) bad(`${c.name}: country has no breeds`);
@@ -43,7 +53,7 @@ for (const c of COUNTRIES) {
 }
 const sw = read('sw.js');
 const listed = new Set([...sw.match(/FILES = \[([\s\S]*?)\]/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]));
-for (const f of ['index.html', 'styles.css', 'version.js', 'breeds.js', 'traits.js', 'world.js', 'app.js', 'manifest.webmanifest', 'og.png']) {
+for (const f of ['index.html', 'styles.css', 'version.js', 'breeds.js', 'traits.js', 'history.js', 'world.js', 'app.js', 'manifest.webmanifest', 'og.png']) {
   if (!listed.has(f)) bad(`sw.js does not cache ${f}`);
 }
 for (const f of listed) if (f !== './' && !fs.existsSync(path.join(root, f))) bad(`sw.js lists missing file ${f}`);

@@ -7,6 +7,7 @@ Live at https://bournerj.github.io/seb-test/ . On iPhone: Safari, Share, Add to 
 
 ## Files
 - `breeds.js`: breed data (copy, colours, origin). The place to add or edit breeds.
+- `history.js`: how each breed came to be, what it looked like, a timeline and an origins era (`w: 1` means checked against Wikipedia).
 - `traits.js`: per-breed size, coat, energy, grooming, voice, type, Wikipedia article and whether the origin was checked; plus notes and "journeys" (dashed arcs) and map regions.
 - `world.js`: generated map shapes (Natural Earth 1:110m via world-atlas, public domain).
 - `app.js`, `styles.css`, `index.html`: the app.

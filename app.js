@@ -12,7 +12,7 @@
   for (const c of COUNTRIES) byCountry[c.id] = { ...c, breeds: [] };
   BREEDS.forEach((b, i) => {
     const t = TRAITS[b.name];
-    Object.assign(b, { i, size: t[0], hair: t[1], energy: t[2], groom: t[3], voice: t[4], kind: t[5], wiki: t[6], checked: !!t[7] });
+    Object.assign(b, { i, size: t[0], hair: t[1], energy: t[2], groom: t[3], voice: t[4], kind: t[5], wiki: t[6], checked: !!t[7], era: HISTORY[b.name].era });
     byCountry[b.c].breeds.push(b);
   });
   const countries = Object.values(byCountry).filter(c => c.breeds.length);
@@ -229,9 +229,11 @@
     groom: { 1: 'Low', 2: 'Medium', 3: 'High' },
     voice: { 1: 'Quiet', 2: 'Moderate', 3: 'Chatty' },
     kind: { n: 'Natural', d: 'Developed by breeders', h: 'Wild-cat hybrid' },
+    era: { a: 'Before 1800 (natural)', b: '1800s', c: '1900 to 1949', d: '1950 to 1979', e: '1980 onwards' },
   };
   const FILTERS = [['size', 'Size', ['s', 'm', 'l']], ['hair', 'Coat', ['n', 's', 'l']], ['energy', 'Energy', [1, 2, 3]],
-    ['groom', 'Grooming', [1, 2, 3]], ['voice', 'Voice', [1, 2, 3]], ['kind', 'Type', ['n', 'd', 'h']]];
+    ['groom', 'Grooming', [1, 2, 3]], ['voice', 'Voice', [1, 2, 3]], ['kind', 'Type', ['n', 'd', 'h']],
+    ['era', 'Origins', ['a', 'b', 'c', 'd', 'e']]];
   const filt = {};
   let query = '', cmpFrom = null, quizResult = null;
   const matches = b => FILTERS.every(([f]) => !filt[f] || String(b[f]) === filt[f] ||
@@ -260,6 +262,18 @@
   const row = b => `<li class="row"><button class="open" type="button" data-b="${b.i}">${portrait(b)}<span>${esc(b.name)}<br><small>${esc(byCountry[b.c].name)} · ${LAB.size[b.size]}</small></span></button>${favBtn(b)}</li>`;
 
   // --- Breed card ---
+  function historyBlock(b) {
+    const h = HISTORY[b.name];
+    const pair = h.thenLook ? `<figure class="pair"><div><figcaption>Then</figcaption>${portrait({ ...b, ...h.thenLook })}</div><div><figcaption>Now</figcaption>${portrait(b)}</div></figure>
+      <p class="src">Simplified drawings to show the change in head shape.</p>` : '';
+    return `<h4 class="hh">How it came to be</h4>
+      <p class="about">${esc(h.story)}</p>
+      <h4 class="hh">What it looked like</h4>
+      <p class="about">${esc(h.then)}</p>${pair}
+      <details class="hist"><summary>Timeline</summary><ol class="tl">${h.tl.map(([y, t]) => `<li><b>${esc(y)}</b><span>${esc(t)}</span></li>`).join('')}</ol></details>
+      <p class="src">${h.w ? 'History summarised from Wikipedia.' : 'History not yet fact-checked.'}</p>`;
+  }
+
   function breedCard(b) {
     const c = byCountry[b.c], sl = slug(b);
     const where = b.where === c.name ? c.name : `${b.where}, ${c.name}`;
@@ -278,6 +292,7 @@
       <ul class="tags" aria-label="Temperament">${b.temper.map(t => `<li>${esc(t)}</li>`).join('')}</ul>
       <p class="about">${esc(b.about)}</p>
       ${NOTES[b.name] ? `<p class="note">${esc(NOTES[b.name])}</p>` : ''}
+      ${historyBlock(b)}
       ${trip ? `<ul class="journey" aria-label="Where it went next">${trip.map(([to, n]) => `<li>→ <strong>${esc(byCountry[to].name)}</strong>: ${esc(n)}</li>`).join('')}</ul><button class="btn alt" type="button" data-trip="${sl}">Show journey on map</button>` : ''}
       <div class="actions">
         <button class="btn alt" type="button" data-fav="${sl}" aria-pressed="${favs.has(sl)}">${favs.has(sl) ? 'Saved' : 'Save'}</button>
@@ -401,10 +416,10 @@
         <li>Drag to move the map and pinch or use the + and − buttons to zoom. The buttons along the top jump to a region.</li>
         <li>With a keyboard: Tab to a cat and press Enter. Arrow keys move the map, + and − zoom, 0 resets.</li>
         <li><strong>All breeds</strong> lets you search and filter, take a short quiz, compare two breeds and save favourites. <strong>Random cat</strong> picks one for you.</li>
-        <li>Some breeds show a dashed line for where they went next.</li>
+        <li>Some breeds show a dashed line for where they went next. Each card also tells the history of the breed and what it looked like in the past.</li>
       </ul>
       <h3>How much to trust it</h3>
-      <p>The breed summaries are general overviews written for this app. For ${nChecked} of ${BREEDS.length} breeds, the origin and summary were cross-checked against Wikipedia, and each card says so. The rest are marked "Not yet fact-checked". Weights, lifespans and traits (size, energy, grooming, voice) are typical ranges and tendencies that I have not verified against the breed registries, and every cat is different.</p>
+      <p>The breed summaries are general overviews written for this app. For ${nChecked} of ${BREEDS.length} breeds, the origin and summary were cross-checked against Wikipedia, and each card says so. The rest are marked "Not yet fact-checked". The history sections of ${BREEDS.filter(b => HISTORY[b.name].w).length} breeds were summarised from their Wikipedia articles; the rest say "not yet fact-checked". Weights, lifespans and traits (size, energy, grooming, voice) are typical ranges and tendencies that I have not verified against the breed registries, and every cat is different.</p>
       <p>This is not veterinary or buying advice. Before getting a cat, talk to a vet and consider a rescue or a registered breeder. No cat is completely allergy-free.</p>
       <h3>Privacy</h3>
       <p>Cat Atlas has no accounts, ads, cookies or tracking, and loads nothing from other websites. Your saved breeds stay on your device. The "Read more" links open Wikipedia in a new tab.</p>

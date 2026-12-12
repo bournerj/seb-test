@@ -1,6 +1,6 @@
 importScripts('version.js');
 const CACHE = 'cat-atlas-' + APP_VERSION;
-const FILES = ['./', 'index.html', 'styles.css', 'version.js', 'breeds.js', 'traits.js', 'world.js', 'app.js',
+const FILES = ['./', 'index.html', 'styles.css', 'version.js', 'breeds.js', 'traits.js', 'history.js', 'world.js', 'app.js',
   'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'og.png'];
 
 self.addEventListener('install', e => {
